@@ -119,7 +119,7 @@ export function usePortfolio() {
         undo: () => {
           const back = guard([...latest.current.trades, trade]);
           if (back.ok) dispatch({ type: 'restoreTrade', trade });
-          else setBlocked(back.message);
+          else setBlocked(`Can’t undo the delete. ${back.message}`);
         },
       });
       return r;

@@ -209,6 +209,8 @@ pane with viewport emulation, not on physical phones:
 - Backup captured, storage cleared, restored and reloaded in the same browser profile (a
   simulation of moving browsers, not a second device); overwrite warning; damaged and impossible
   files rejected.
+- A saved ledger with an orphaned sale: banner and "Needs fixing" tag, figures exclude it,
+  deleting it repairs the ledger, and Undo cannot bring it back.
 - Demo isolation, Back button, Escape closes the form and returns focus, 44 px touch targets on
   touch screens.
 

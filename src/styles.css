@@ -350,7 +350,7 @@ button.text-link { border: 0; background: none; padding: 0; cursor: pointer; fon
 .error-line { margin-bottom: 12px; padding: 10px 14px; border-radius: var(--radius-sm); background: #fdecea; color: #7a1a12; font-size: 13px; font-weight: 600; }
 .tag--bad { background: #fdecea; color: var(--neg); margin-left: 4px; }
 .warning__label { font-weight: 650; }
-.warning__source { font-weight: 600; white-space: nowrap; }
+.warning__source { font-weight: 600; overflow-wrap: anywhere; }
 .link-list { display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .link-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 10px 16px; color: var(--text); text-decoration: none; }
 .link-row + .link-row { border-top: 1px solid var(--line); }

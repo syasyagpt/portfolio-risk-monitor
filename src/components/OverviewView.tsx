@@ -95,6 +95,8 @@ export function OverviewView({ store, view, intent, clearIntent, go }: ViewProps
               </>
             ) : view.holdings.length ? (
               <>What you paid for the shares you hold. {view.costReason}</>
+            ) : view.ledgerProblems.length >= trades.length ? (
+              <>Nothing can be counted until the transaction marked “Needs fixing” under History is changed or deleted.</>
             ) : (
               <>All shares sold. Realised {formatRM(view.realisedSen, { signed: true })}.</>
             )}
