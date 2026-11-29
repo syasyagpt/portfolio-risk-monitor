@@ -1,0 +1,19 @@
+# Build output and dependencies
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local tool settings, secrets
+.claude/
+.env
+.env.*
+
+# Course materials, design references and agent notes stay out of the public repository
+CaseStudy INV613.pdf
+LUNO WEB INSPO.mp4
+INV613_Claude_Code_Build_Prompt.md
+AGENTS.md
+CLAUDE.md
+*.pdf
+*.mp4
+*.mov
