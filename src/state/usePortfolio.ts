@@ -1,40 +1,42 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import type { Holding } from '../lib/portfolio';
-import { sortSnapshots, type Snapshot } from '../lib/history';
-import { mergeSnapshots } from '../lib/csv';
-import { emptyData, loadData, saveData, type AppData, type LoadResult } from '../lib/storage';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import type { Stock, Trade } from '../lib/ledger';
+import { mergeSeries, type ImportedSeries } from '../lib/prices';
+import { clearAllStored, emptyData, loadData, saveData, type AppData, type LoadStatus } from '../lib/storage';
+import { DEMO_STOCKS, DEMO_TRADES } from '../lib/demo';
 
 type Action =
-  | { type: 'addHolding'; holding: Holding }
-  | { type: 'updateHolding'; holding: Holding }
-  | { type: 'removeHolding'; id: string }
-  | { type: 'restoreHolding'; holding: Holding; index: number }
-  | { type: 'upsertSnapshot'; snapshot: Snapshot; replaceDate?: string }
-  | { type: 'removeSnapshot'; date: string }
-  | { type: 'importSnapshots'; rows: Snapshot[]; mode: 'replace' | 'merge' }
+  | { type: 'addTrade'; trade: Trade; stock?: Stock }
+  | { type: 'updateTrade'; trade: Trade; stock?: Stock }
+  | { type: 'removeTrade'; id: string }
+  | { type: 'restoreTrade'; trade: Trade }
+  | { type: 'importPrices'; series: ImportedSeries[] }
+  | { type: 'clearPrices' }
   | { type: 'replaceAll'; data: AppData };
+
+function withStock(stocks: Stock[], stock?: Stock) {
+  return stock && !stocks.some((s) => s.id === stock.id) ? [...stocks, stock] : stocks;
+}
+
+/** Drop stocks no trade refers to (keeps the list tidy after deletes). */
+function prune(d: AppData): AppData {
+  const used = new Set(d.trades.map((t) => t.stockId));
+  return { ...d, stocks: d.stocks.filter((s) => used.has(s.id)) };
+}
 
 function reducer(d: AppData, a: Action): AppData {
   switch (a.type) {
-    case 'addHolding':
-      return { ...d, holdings: [...d.holdings, a.holding] };
-    case 'updateHolding':
-      return { ...d, holdings: d.holdings.map((h) => (h.id === a.holding.id ? a.holding : h)) };
-    case 'removeHolding':
-      return { ...d, holdings: d.holdings.filter((h) => h.id !== a.id) };
-    case 'restoreHolding': {
-      const holdings = [...d.holdings];
-      holdings.splice(Math.min(a.index, holdings.length), 0, a.holding);
-      return { ...d, holdings };
-    }
-    case 'upsertSnapshot': {
-      const rest = d.snapshots.filter((s) => s.date !== a.snapshot.date && s.date !== a.replaceDate);
-      return { ...d, snapshots: sortSnapshots([...rest, a.snapshot]) };
-    }
-    case 'removeSnapshot':
-      return { ...d, snapshots: d.snapshots.filter((s) => s.date !== a.date) };
-    case 'importSnapshots':
-      return { ...d, snapshots: mergeSnapshots(d.snapshots, a.rows, a.mode) };
+    case 'addTrade':
+      return { ...d, stocks: withStock(d.stocks, a.stock), trades: [...d.trades, a.trade] };
+    case 'updateTrade':
+      return prune({ ...d, stocks: withStock(d.stocks, a.stock), trades: d.trades.map((t) => (t.id === a.trade.id ? a.trade : t)) });
+    case 'removeTrade':
+      return { ...d, trades: d.trades.filter((t) => t.id !== a.id) };
+    case 'restoreTrade':
+      return { ...d, trades: [...d.trades, a.trade] };
+    case 'importPrices':
+      return { ...d, prices: mergeSeries(d.prices, a.series) };
+    case 'clearPrices':
+      return { ...d, prices: [] };
     case 'replaceAll':
       return a.data;
   }
@@ -42,72 +44,86 @@ function reducer(d: AppData, a: Action): AppData {
 
 export type Undo = { message: string; undo: () => void } | null;
 
-export function newId(): string {
+export function newId(prefix = 't'): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `h-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    ? `${prefix}-${crypto.randomUUID()}`
+    : `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Portfolio data kept in this browser, with save status and a one-step undo for deletes. */
+const demoData = (): AppData => ({ version: 2, stocks: [...DEMO_STOCKS], trades: [...DEMO_TRADES], prices: [], legacy: null });
+
+export type Mode = 'personal' | 'demo';
+
+/**
+ * Two separate workspaces: personal records (saved in this browser) and the demo portfolio
+ * (in memory only, reset each time it is opened). Demo actions never touch personal records.
+ */
 export function usePortfolio() {
-  const initial = useRef<LoadResult>();
+  const initial = useRef<ReturnType<typeof loadData>>();
   initial.current ??= loadData();
-  const [data, dispatch] = useReducer(reducer, initial.current.data);
-  const [loadStatus, setLoadStatus] = useState(initial.current.status);
+  const [personal, dispatchPersonal] = useReducer(reducer, initial.current.data);
+  const [demo, dispatchDemo] = useReducer(reducer, undefined, demoData);
+  const [mode, setMode] = useState<Mode>('personal');
+  const [loadStatus, setLoadStatus] = useState<LoadStatus>(initial.current.status);
   const [saved, setSaved] = useState(true);
   const [undo, setUndo] = useState<Undo>(null);
   const first = useRef(true);
 
   useEffect(() => {
-    // Never overwrite unreadable saved data until the visitor chooses to start fresh.
     if (first.current) {
       first.current = false;
       return;
     }
-    if (loadStatus === 'corrupt') return;
-    setSaved(saveData(data));
-  }, [data, loadStatus]);
+    if (loadStatus === 'corrupt') return; // never overwrite unreadable data until the visitor chooses
+    setSaved(saveData(personal));
+  }, [personal, loadStatus]);
 
-  const removeHolding = useCallback(
-    (id: string) => {
-      const index = data.holdings.findIndex((h) => h.id === id);
-      if (index === -1) return;
-      const holding = data.holdings[index];
-      dispatch({ type: 'removeHolding', id });
-      setUndo({ message: `Deleted ${holding.name}`, undo: () => dispatch({ type: 'restoreHolding', holding, index }) });
+  const data = mode === 'demo' ? demo : personal;
+  const dispatch = mode === 'demo' ? dispatchDemo : dispatchPersonal;
+
+  const removeTrade = useCallback(
+    (id: string, label: string) => {
+      const trade = data.trades.find((t) => t.id === id);
+      if (!trade) return;
+      dispatch({ type: 'removeTrade', id });
+      setUndo({ message: `Deleted ${label}`, undo: () => dispatch({ type: 'restoreTrade', trade }) });
     },
-    [data.holdings],
+    [data.trades, dispatch],
   );
 
-  const removeSnapshot = useCallback(
-    (date: string) => {
-      const snapshot = data.snapshots.find((s) => s.date === date);
-      if (!snapshot) return;
-      dispatch({ type: 'removeSnapshot', date });
-      setUndo({ message: 'Deleted balance entry', undo: () => dispatch({ type: 'upsertSnapshot', snapshot }) });
-    },
-    [data.snapshots],
+  return useMemo(
+    () => ({
+      mode,
+      data,
+      personal,
+      loadStatus,
+      saved,
+      undo,
+      clearUndo: () => setUndo(null),
+      enterDemo: () => {
+        dispatchDemo({ type: 'replaceAll', data: demoData() });
+        setUndo(null);
+        setMode('demo');
+      },
+      exitDemo: () => {
+        setUndo(null);
+        setMode('personal');
+      },
+      addTrade: (trade: Trade, stock?: Stock) => dispatch({ type: 'addTrade', trade, stock }),
+      updateTrade: (trade: Trade, stock?: Stock) => dispatch({ type: 'updateTrade', trade, stock }),
+      removeTrade,
+      importPrices: (series: ImportedSeries[]) => dispatchPersonal({ type: 'importPrices', series }),
+      clearPrices: () => dispatchPersonal({ type: 'clearPrices' }),
+      /** Delete every personal record in this browser (both storage versions). */
+      clearAll: () => {
+        clearAllStored();
+        setLoadStatus('empty');
+        setUndo(null);
+        dispatchPersonal({ type: 'replaceAll', data: emptyData() });
+      },
+    }),
+    [mode, data, personal, loadStatus, saved, undo, dispatch, removeTrade],
   );
-
-  return {
-    data,
-    loadStatus,
-    saved,
-    undo,
-    clearUndo: () => setUndo(null),
-    addHolding: (holding: Holding) => dispatch({ type: 'addHolding', holding }),
-    updateHolding: (holding: Holding) => dispatch({ type: 'updateHolding', holding }),
-    removeHolding,
-    upsertSnapshot: (snapshot: Snapshot, replaceDate?: string) => dispatch({ type: 'upsertSnapshot', snapshot, replaceDate }),
-    removeSnapshot,
-    importSnapshots: (rows: Snapshot[], mode: 'replace' | 'merge') => dispatch({ type: 'importSnapshots', rows, mode }),
-    /** Delete everything stored by this app in this browser. */
-    clearAll: () => {
-      setLoadStatus('empty');
-      setUndo(null);
-      dispatch({ type: 'replaceAll', data: emptyData() });
-    },
-  };
 }
 
 export type PortfolioStore = ReturnType<typeof usePortfolio>;

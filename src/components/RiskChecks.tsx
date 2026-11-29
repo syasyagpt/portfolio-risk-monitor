@@ -1,6 +1,6 @@
-import type { Holding } from '../lib/portfolio';
-import { APP_SETTINGS, isAbove, weights } from '../lib/portfolio';
-import { dailyVolatility, drawdown, type Snapshot } from '../lib/history';
+import type { PortfolioView } from '../lib/model';
+import { APP_SETTINGS, isAbove } from '../lib/portfolio';
+import { seriesDrawdown, seriesVolatility } from '../lib/valuation';
 import { formatPct, formatShare } from '../lib/format';
 
 interface Row {
@@ -8,43 +8,44 @@ interface Row {
   setting: string;
   value: string;
   status: 'review' | 'ok' | 'na';
-  note?: string;
+  note: string;
 }
 
 /** The three checks, with insufficient-data states where a figure is not supported. */
-export function RiskChecks({ holdings, snapshots }: { holdings: readonly Holding[]; snapshots: readonly Snapshot[] }) {
-  const w = weights(holdings);
-  const vol = dailyVolatility(snapshots);
-  const dd = drawdown(snapshots);
+export function RiskChecks({ view }: { view: PortfolioView }) {
+  const top = view.holdings[0];
+  const vol = seriesVolatility(view.series.points);
+  const dd = seriesDrawdown(view.series.points);
+  const noPrices = view.provider.mode === 'none';
 
   const rows: Row[] = [
-    w
+    top
       ? {
           label: 'Largest holding',
           setting: formatPct(APP_SETTINGS.concentration),
-          value: formatShare(w[0].weight, APP_SETTINGS.concentration),
-          status: isAbove(w[0].weight, APP_SETTINGS.concentration) ? 'review' : 'ok',
-          note: w[0].name,
+          value: formatShare(top.weight, APP_SETTINGS.concentration),
+          status: isAbove(top.weight, APP_SETTINGS.concentration) ? 'review' : 'ok',
+          note: `${top.stock.name} · ${view.basis === 'value' ? 'by value' : 'by money invested'}`,
         }
-      : { label: 'Largest holding', setting: formatPct(APP_SETTINGS.concentration), value: 'No holdings', status: 'na', note: 'Add holdings to check.' },
+      : { label: 'Largest holding', setting: formatPct(APP_SETTINGS.concentration), value: 'No holdings', status: 'na', note: 'Add a purchase to check.' },
     vol.status === 'ok'
       ? {
           label: 'Daily volatility',
           setting: formatPct(APP_SETTINGS.dailyVolatility, { decimals: 2 }),
           value: formatPct(vol.value, { decimals: 2 }),
           status: isAbove(vol.value, APP_SETTINGS.dailyVolatility) ? 'review' : 'ok',
-          note: 'Last 20 returns, after cash flows',
+          note: 'Last 20 trading days, trades excluded',
         }
-      : { label: 'Daily volatility', setting: formatPct(APP_SETTINGS.dailyVolatility, { decimals: 2 }), value: 'Not enough data', status: 'na', note: vol.reason },
+      : { label: 'Daily volatility', setting: formatPct(APP_SETTINGS.dailyVolatility, { decimals: 2 }), value: 'Not enough data', status: 'na', note: noPrices ? 'Needs daily prices.' : vol.reason },
     dd.status === 'ok'
       ? {
           label: 'Below peak',
           setting: formatPct(APP_SETTINGS.drawdown),
           value: formatPct(-dd.value.drawdown, { decimals: 2 }),
           status: isAbove(-dd.value.drawdown, APP_SETTINGS.drawdown) ? 'review' : 'ok',
-          note: 'Returns after cash flows',
+          note: 'Market returns, trades excluded',
         }
-      : { label: 'Below peak', setting: formatPct(APP_SETTINGS.drawdown), value: 'Not enough data', status: 'na', note: dd.reason },
+      : { label: 'Below peak', setting: formatPct(APP_SETTINGS.drawdown), value: 'Not enough data', status: 'na', note: noPrices ? 'Needs daily prices.' : dd.reason },
   ];
 
   return (
@@ -58,7 +59,7 @@ export function RiskChecks({ holdings, snapshots }: { holdings: readonly Holding
           <div className="check__result">
             <span className={`check__value tabular${r.status === 'na' ? ' check__value--na' : ''}`}>{r.value}</span>
             <span className={`check__status check__status--${r.status}`}>
-              {r.status === 'review' ? `Above ${r.setting}` : r.status === 'ok' ? `Within ${r.setting}` : `App setting ${r.setting}`}
+              {r.status === 'review' ? `Above ${r.setting}` : r.status === 'ok' ? `Within ${r.setting}` : `App limit ${r.setting}`}
             </span>
           </div>
         </li>

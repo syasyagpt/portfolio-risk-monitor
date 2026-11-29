@@ -1,172 +1,133 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ViewProps } from '../App';
-import { APP_SETTINGS, latestValuation, totalSen, weights, type Holding } from '../lib/portfolio';
-import { formatDecimal, formatPrice, formatRM } from '../lib/money';
-import { formatDate, formatShare } from '../lib/format';
-import { HoldingForm } from './HoldingForm';
+import type { Trade } from '../lib/ledger';
+import { unitsToShares } from '../lib/ledger';
+import { formatDecimal, formatRM } from '../lib/money';
+import { formatDate, formatPct } from '../lib/format';
+import { HoldingRows, avgPrice } from './HoldingRows';
+import { TradeForm } from './TradeForm';
+import { TradeList } from './TradeList';
 
-export function HoldingsView({ store, intent, clearIntent }: ViewProps) {
-  const { holdings } = store.data;
-  const [mode, setMode] = useState<{ kind: 'none' } | { kind: 'add' } | { kind: 'edit'; id: string }>({ kind: 'none' });
+type Panel = { kind: 'none' } | { kind: 'new'; trade: 'buy' | 'sell' | 'split'; stockId?: string } | { kind: 'edit'; trade: Trade };
+
+export function HoldingsView({ store, view, intent, clearIntent }: ViewProps) {
+  const { stocks, trades } = store.data;
+  const [panel, setPanel] = useState<Panel>({ kind: 'none' });
+  const [openId, setOpenId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
-  const focusAfter = useRef<string | null>(null);
 
   useEffect(() => {
-    if (intent?.target === 'addHolding') {
-      setMode({ kind: 'add' });
+    if (intent?.target === 'addPurchase') {
+      setPanel({ kind: 'new', trade: 'buy' });
       clearIntent();
     }
   }, [intent, clearIntent]);
 
-  useEffect(() => {
-    if (!focusAfter.current) return;
-    document.getElementById(focusAfter.current)?.focus();
-    focusAfter.current = null;
-  });
+  const done = (msg: string) => {
+    setPanel({ kind: 'none' });
+    setMessage(msg);
+  };
+  const open = view.holdings.find((h) => h.stock.id === openId);
+  const closedStocks = stocks.filter((s) => !view.holdings.some((h) => h.stock.id === s.id));
 
-  const w = weights(holdings);
-  const total = totalSen(holdings);
-  const latest = latestValuation(holdings);
-  const names = (exceptId?: string) => holdings.filter((h) => h.id !== exceptId).map((h) => h.name.toLowerCase());
-
-  function describeTop(next: Holding[]) {
-    const nw = weights(next);
-    return nw ? ` Largest: ${nw[0].name}, ${formatShare(nw[0].weight, APP_SETTINGS.concentration)}.` : '';
-  }
+  const formFor = (p: Panel) =>
+    p.kind === 'none' ? null : (
+      <TradeForm
+        kind={p.kind === 'edit' ? p.trade.kind : p.trade}
+        existing={p.kind === 'edit' ? p.trade : undefined}
+        stockId={p.kind === 'new' ? p.stockId : undefined}
+        stocks={stocks}
+        trades={trades}
+        onCancel={() => setPanel({ kind: 'none' })}
+        onSave={(t, s) => {
+          if (p.kind === 'edit') store.updateTrade(t, s);
+          else store.addTrade(t, s);
+          done(p.kind === 'edit' ? 'Changes saved.' : t.kind === 'buy' ? 'Purchase saved.' : t.kind === 'sell' ? 'Sale saved.' : 'Split saved.');
+        }}
+        onDelete={
+          p.kind === 'edit'
+            ? () => {
+                store.removeTrade(p.trade.id, 'transaction');
+                done('');
+              }
+            : undefined
+        }
+      />
+    );
 
   return (
     <div className="narrow">
       <header className="page-head page-head--row">
         <div>
-          <h1 id="view-heading" tabIndex={-1} className="page-title">
-            Holdings
-          </h1>
-          {holdings.length > 0 && (
-            <p className="page-sub tabular">
-              {formatRM(total)} · {holdings.length} {holdings.length === 1 ? 'holding' : 'holdings'}
-              {latest ? ` · user-entered, latest ${formatDate(latest)}` : ''}
+          <h1 id="view-heading" tabIndex={-1} className="page-title">Holdings</h1>
+          {view.holdings.length > 0 && (
+            <p className="page-sub">
+              {view.basis === 'value' ? `Valued at closes on ${formatDate(view.valuationDate!)} · ${view.provider.label}` : 'Shown at the money invested (average cost).'}
             </p>
           )}
         </div>
-        {mode.kind === 'none' && holdings.length > 0 && (
-          <button id="add-holding" type="button" className="button button--primary" onClick={() => setMode({ kind: 'add' })}>
-            + Add
+        {panel.kind === 'none' && (
+          <button type="button" className="button button--primary" onClick={() => setPanel({ kind: 'new', trade: 'buy' })}>
+            Add a purchase
           </button>
         )}
       </header>
 
-      <p role="status" className={message ? 'status-line' : 'visually-hidden'}>
-        {message}
-      </p>
+      <p role="status" className={message ? 'status-line' : 'visually-hidden'}>{message}</p>
+      {panel.kind !== 'none' && !(panel.kind === 'new' && panel.stockId) && panel.kind !== 'edit' && formFor(panel)}
 
-      {mode.kind === 'add' && (
-        <HoldingForm
-          takenNames={names()}
-          onCancel={() => {
-            setMode({ kind: 'none' });
-            focusAfter.current = holdings.length ? 'add-holding' : 'add-first';
-          }}
-          onSave={(h) => {
-            store.addHolding(h);
-            setMode({ kind: 'none' });
-            setMessage(`Added ${h.name}, ${formatRM(h.valueSen)}.${describeTop([...holdings, h])}`);
-            focusAfter.current = 'add-holding';
-          }}
-        />
-      )}
-
-      {holdings.length === 0 && mode.kind !== 'add' && (
+      {view.holdings.length === 0 && panel.kind === 'none' && (
         <div className="empty">
           <h2 className="empty__title">No holdings yet</h2>
-          <p className="empty__text">Add each holding with its current value. It stays in this browser.</p>
-          <button id="add-first" type="button" className="button button--primary" onClick={() => setMode({ kind: 'add' })}>
-            Add a holding
-          </button>
+          <p className="empty__text">Add your first purchase. It stays in this browser.</p>
         </div>
       )}
 
-      {w && (
-        <ul className="list-card" aria-label="Holdings, largest first">
-          {w.map((h) =>
-            mode.kind === 'edit' && mode.id === h.id ? (
-              <li key={h.id} className="list-card__form">
-                <HoldingForm
-                  existing={h}
-                  takenNames={names(h.id)}
-                  onCancel={() => {
-                    setMode({ kind: 'none' });
-                    focusAfter.current = `edit-${h.id}`;
-                  }}
-                  onSave={(next) => {
-                    store.updateHolding(next);
-                    setMode({ kind: 'none' });
-                    setMessage(`Saved ${next.name}, ${formatRM(next.valueSen)}.${describeTop(holdings.map((x) => (x.id === next.id ? next : x)))}`);
-                    focusAfter.current = `edit-${h.id}`;
-                  }}
-                  onDelete={() => {
-                    store.removeHolding(h.id);
-                    setMode({ kind: 'none' });
-                    setMessage('');
-                    focusAfter.current = holdings.length > 1 ? 'add-holding' : 'add-first';
-                  }}
-                />
-              </li>
-            ) : (
-              <li key={h.id}>
-                <button
-                  id={`edit-${h.id}`}
-                  type="button"
-                  className="row row--button"
-                  aria-label={`${h.name}, ${formatRM(h.valueSen)}, ${formatShare(h.weight, APP_SETTINGS.concentration)}. Edit`}
-                  onClick={() => setMode({ kind: 'edit', id: h.id })}
-                >
-                  <span className="row__main">
-                    <span className="row__title">{h.name}</span>
-                    <span className="row__sub">
-                      {h.method === 'quantity' && h.quantity && h.price
-                        ? `${formatDecimal(h.quantity)} × ${formatPrice(h.price)} · `
-                        : 'User-entered · '}
-                      {formatDate(h.valuedOn)}
-                    </span>
-                  </span>
-                  <span className="row__figures tabular">
-                    <span className="row__value">{formatRM(h.valueSen)}</span>
-                    <span className={h.weight > APP_SETTINGS.concentration ? 'row__sub warn-text' : 'row__sub'}>
-                      {formatShare(h.weight, APP_SETTINGS.concentration)}
-                    </span>
-                  </span>
-                  <span className="row__chevron" aria-hidden="true">›</span>
-                </button>
-              </li>
-            ),
-          )}
-        </ul>
-      )}
-      {holdings.length > 0 && total === 0 && <p className="note">Weights need a total above RM0.</p>}
+      {view.holdings.length > 0 && <HoldingRows view={view} onOpen={(id) => setOpenId(openId === id ? null : id)} openId={openId} />}
 
-      <section className="data-note" aria-labelledby="data-title">
-        <h2 id="data-title" className="data-note__title">
-          Your data
-        </h2>
-        <p>
-          Stored only in this browser on this device. No account, no server. Clearing your browser data removes it.
+      {open && (
+        <section className="card detail" aria-labelledby="detail-title">
+          <h2 id="detail-title" className="card__title">{open.stock.name}{open.stock.code ? ` · ${open.stock.code}` : ''}</h2>
+          <dl className="stats">
+            <div><dt>Shares</dt><dd className="tabular">{formatDecimal(unitsToShares(open.units))}</dd></div>
+            <div><dt>Average cost</dt><dd className="tabular">{avgPrice(open)}</dd></div>
+            <div><dt>Money invested</dt><dd className="tabular">{formatRM(open.costSen)}</dd></div>
+            {open.valueSen !== null && (
+              <>
+                <div><dt>Value ({formatDate(view.valuationDate!, { short: true })})</dt><dd className="tabular">{formatRM(open.valueSen)}</dd></div>
+                <div>
+                  <dt>Unrealised</dt>
+                  <dd className={`tabular ${open.unrealisedSen! > 0 ? 'pos' : open.unrealisedSen! < 0 ? 'neg' : ''}`}>
+                    {formatRM(open.unrealisedSen!, { signed: true })}
+                    {open.unrealisedPct !== null && ` (${formatPct(open.unrealisedPct, { signed: true, maxDecimals: 2 })})`}
+                  </dd>
+                </div>
+              </>
+            )}
+            {open.realisedSen !== 0 && <div><dt>Realised from sales</dt><dd className="tabular">{formatRM(open.realisedSen, { signed: true })}</dd></div>}
+          </dl>
+          <p className="note">Average cost method; fees you entered are included. Dividends are not tracked.</p>
+          {panel.kind === 'new' && panel.stockId === open.stock.id ? (
+            formFor(panel)
+          ) : panel.kind === 'edit' && panel.trade.stockId === open.stock.id ? (
+            formFor(panel)
+          ) : (
+            <div className="toolbar">
+              <button type="button" className="button button--small button--secondary" onClick={() => setPanel({ kind: 'new', trade: 'buy', stockId: open.stock.id })}>Buy more</button>
+              <button type="button" className="button button--small button--secondary" onClick={() => setPanel({ kind: 'new', trade: 'sell', stockId: open.stock.id })}>Record a sale</button>
+              <button type="button" className="button button--small button--quiet" onClick={() => setPanel({ kind: 'new', trade: 'split', stockId: open.stock.id })}>Share split</button>
+            </div>
+          )}
+          <h3 className="subhead">Transactions</h3>
+          <TradeList stocks={stocks} trades={trades.filter((t) => t.stockId === open.stock.id)} onEdit={(t) => setPanel({ kind: 'edit', trade: t })} />
+        </section>
+      )}
+
+      {closedStocks.length > 0 && (
+        <p className="note">
+          Fully sold: {closedStocks.map((s) => s.name).join(', ')}. Their transactions are under <a href="#/history">History</a>.
         </p>
-        {(holdings.length > 0 || store.data.snapshots.length > 0) && (
-          <button
-            type="button"
-            className="button button--small button--danger-quiet"
-            onClick={() => {
-              if (window.confirm('Delete all holdings and balance history stored in this browser? This cannot be undone.')) {
-                store.clearAll();
-                setMode({ kind: 'none' });
-                setMessage('All data in this browser was deleted.');
-              }
-            }}
-          >
-            Delete all data
-          </button>
-        )}
-      </section>
+      )}
     </div>
   );
 }

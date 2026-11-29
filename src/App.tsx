@@ -1,33 +1,39 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { TopBar } from './components/TopBar';
 import { OverviewView } from './components/OverviewView';
 import { HoldingsView } from './components/HoldingsView';
 import { RiskView } from './components/RiskView';
+import { HistoryView } from './components/HistoryView';
 import { Toast } from './components/Toast';
 import { usePortfolio, type PortfolioStore } from './state/usePortfolio';
+import { buildView, type PortfolioView } from './lib/model';
+import { importedProvider, noPrices } from './lib/prices';
+import { DEMO_END, demoProvider } from './lib/demo';
+import { formatDate } from './lib/format';
 
-export type Route = 'overview' | 'holdings' | 'risk';
+export type Route = 'overview' | 'holdings' | 'risk' | 'history';
 
 /** Where a "next step" should land: opens a form or focuses a tool on the target view. */
 export type Intent =
-  | { target: 'addHolding' }
+  | { target: 'addPurchase' }
   | { target: 'whatif'; holdingId?: string }
-  | { target: 'ask'; question?: string }
+  | { target: 'ask' }
   | { target: 'chart' }
-  | { target: 'importCsv' }
   | null;
 
 function routeFromHash(hash: string): Route {
   if (hash.startsWith('#/holdings')) return 'holdings';
   if (hash.startsWith('#/risk') || hash.startsWith('#/alert')) return 'risk';
+  if (hash.startsWith('#/history')) return 'history';
   return 'overview';
 }
 
-const TITLES: Record<Route, string> = { overview: 'Overview', holdings: 'Holdings', risk: 'Risk' };
-const HASH: Record<Route, string> = { overview: '#/', holdings: '#/holdings', risk: '#/risk' };
+const TITLES: Record<Route, string> = { overview: 'Overview', holdings: 'Holdings', risk: 'Risk', history: 'History' };
+const HASH: Record<Route, string> = { overview: '#/', holdings: '#/holdings', risk: '#/risk', history: '#/history' };
 
 export type ViewProps = {
   store: PortfolioStore;
+  view: PortfolioView;
   intent: Intent;
   clearIntent: () => void;
   go: (to: Route, next?: Intent) => void;
@@ -41,6 +47,12 @@ export default function App() {
   const intentRef = useRef(intent);
   intentRef.current = intent;
 
+  const provider = useMemo(
+    () => (store.mode === 'demo' ? demoProvider : store.data.prices.length ? importedProvider(store.data.prices) : noPrices),
+    [store.mode, store.data.prices],
+  );
+  const view = useMemo(() => buildView(store.data.stocks, store.data.trades, provider), [store.data.stocks, store.data.trades, provider]);
+
   useEffect(() => {
     const onHash = () => setRoute(routeFromHash(window.location.hash));
     window.addEventListener('hashchange', onHash);
@@ -52,16 +64,14 @@ export default function App() {
     if (lastRoute.current === route) return;
     lastRoute.current = route;
     window.scrollTo(0, 0);
-    // A pending intent moves focus itself (to a form or tool).
     if (!intentRef.current) document.getElementById('view-heading')?.focus();
   }, [route]);
 
-  /** Navigate and carry an intent for the destination view. */
   const go = (to: Route, next: Intent = null) => {
     setIntent(next);
     if (routeFromHash(window.location.hash) !== to) window.location.hash = HASH[to];
   };
-  const viewProps: ViewProps = { store, intent, clearIntent: () => setIntent(null), go };
+  const viewProps: ViewProps = { store, view, intent, clearIntent: () => setIntent(null), go };
 
   return (
     <>
@@ -77,7 +87,24 @@ export default function App() {
       </a>
       <TopBar route={route} />
 
-      {store.loadStatus === 'corrupt' && (
+      {store.mode === 'demo' && (
+        <div className="demo-bar" role="status">
+          <p>
+            <strong>Demo portfolio.</strong> Fictional companies and prices to {formatDate(DEMO_END)}. Your own records are untouched.
+          </p>
+          <button
+            type="button"
+            className="button button--small button--light"
+            onClick={() => {
+              store.exitDemo();
+              go('overview');
+            }}
+          >
+            Exit demo
+          </button>
+        </div>
+      )}
+      {store.loadStatus === 'corrupt' && store.mode === 'personal' && (
         <div className="banner banner--error" role="alert">
           <p>Saved data in this browser couldn’t be read, so nothing is shown or saved.</p>
           <button
@@ -91,12 +118,9 @@ export default function App() {
           </button>
         </div>
       )}
-      {(store.loadStatus === 'unavailable' || !store.saved) && (
+      {(store.loadStatus === 'unavailable' || !store.saved) && store.mode === 'personal' && (
         <div className="banner" role="status">
-          <p>
-            This browser isn’t saving your entries (private mode or storage blocked). They will be lost when you
-            close the tab.
-          </p>
+          <p>This browser isn’t saving your entries (private mode or storage blocked). They will be lost when you close the tab.</p>
         </div>
       )}
 
@@ -104,19 +128,33 @@ export default function App() {
         {route === 'overview' && <OverviewView {...viewProps} />}
         {route === 'holdings' && <HoldingsView {...viewProps} />}
         {route === 'risk' && <RiskView {...viewProps} />}
+        {route === 'history' && <HistoryView {...viewProps} />}
       </main>
 
       <footer className="footer">
+        {store.mode === 'personal' && store.data.trades.length > 0 && (
+          <p>
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => {
+                store.enterDemo();
+                go('overview');
+              }}
+            >
+              Try the demo portfolio
+            </button>{' '}
+            <span>(your records stay as they are)</span>
+          </p>
+        )}
         <p>
-          Your holdings, balances and questions stay in this browser. Nothing is sent to a server, and a shared
-          link opens the other person’s own portfolio. A learning tool for exposure, not financial advice.
+          Your purchases, prices and questions stay in this browser. Nothing is sent to a server, and a shared link opens the other person’s own
+          portfolio. No live market data: values use the money invested, prices you import, or the fictional demo. A learning tool for
+          exposure, not financial advice.
         </p>
         <p>
           Charts: TradingView Lightweight Charts™, Copyright © 2025 TradingView, Inc.,{' '}
-          <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">
-            tradingview.com
-          </a>
-          . UiTM INV613 project.
+          <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">tradingview.com</a>. UiTM INV613 project.
         </p>
       </footer>
 

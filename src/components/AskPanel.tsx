@@ -10,9 +10,16 @@ const SUGGESTIONS: Record<WarningKind | 'none', string[]> = {
   none: ['What is concentration risk?', 'What is diversification?', 'What does volatility mean?'],
 };
 
-/** "Ask about this warning": an on-device model picks the closest curated source note. */
-export function AskPanel({ kind, initialQuestion, focusNow }: { kind: WarningKind | null; initialQuestion?: string; focusNow?: number }) {
-  const [question, setQuestion] = useState(initialQuestion ?? '');
+interface Props {
+  kind: WarningKind | null;
+  focusNow?: number;
+  onReview: () => void;
+  onTryDrop: () => void;
+}
+
+/** "Why does this matter?": an on-device model picks the closest curated source note. */
+export function AskPanel({ kind, focusNow, onReview, onTryDrop }: Props) {
+  const [question, setQuestion] = useState('');
   const [asked, setAsked] = useState('');
   const [result, setResult] = useState<MatchResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,9 +34,6 @@ export function AskPanel({ kind, initialQuestion, focusNow }: { kind: WarningKin
     sectionRef.current?.scrollIntoView({ block: 'start' });
     inputRef.current?.focus({ preventScroll: true });
   }, [focusNow]);
-  useEffect(() => {
-    if (initialQuestion) setQuestion(initialQuestion);
-  }, [initialQuestion]);
 
   async function ask(q: string) {
     const text = q.trim().slice(0, 200);
@@ -51,7 +55,8 @@ export function AskPanel({ kind, initialQuestion, focusNow }: { kind: WarningKin
 
   return (
     <section ref={sectionRef} className="card ask" aria-labelledby="ask-title" id="ask">
-      <h2 id="ask-title" className="card__title">{kind ? 'Ask about this warning' : 'Ask about risk'}</h2>
+      <h2 id="ask-title" className="card__title">Why does this matter?</h2>
+      <p className="card__sub">Ask in your own words. You get a short note from SC Malaysia, FINRA or the CFA Institute; figures always come from the app’s calculator.</p>
       <form className="ask__form" onSubmit={onSubmit}>
         <label htmlFor="ask-input" className="visually-hidden">Your question</label>
         <input
@@ -104,6 +109,10 @@ export function AskPanel({ kind, initialQuestion, focusNow }: { kind: WarningKin
             <span className="muted"> · {note.source.locator}</span>
           </p>
           {!result.aiMatched && result.fallbackReason && <p className="note">{result.fallbackReason} Showing the closest source note by keywords.</p>}
+          <div className="toolbar toolbar--tight">
+            <button type="button" className="button button--small button--secondary" onClick={onTryDrop}>Try a price drop</button>
+            <button type="button" className="button button--small button--secondary" onClick={onReview}>Review holdings</button>
+          </div>
         </article>
       )}
     </section>

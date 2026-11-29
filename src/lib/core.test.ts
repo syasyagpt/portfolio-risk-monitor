@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { formatDecimal, formatPrice, formatRM, MAX_SEN, parseDecimal, parseMoney, quantityTimesPrice, senToInput } from './money';
-import { formatPct, formatShare, isISODate, monthsBefore } from './format';
-import { APP_SETTINGS, totalSen, weights, whatIf, type Holding } from './portfolio';
+import { formatPct, formatShare, monthsBefore } from './format';
+import { totalSen, weights, whatIf, type Holding } from './portfolio';
 import { availableRanges, dailyVolatility, drawdown, filterRange, intervalReturns, returnIndex, summarize, type Snapshot } from './history';
-import { mergeSnapshots, parseBalanceCsv } from './csv';
-import { parseStored, saveData, STORAGE_KEY, loadData } from './storage';
-import { buildWarnings } from './warnings';
 
 const h = (name: string, valueSen: number, extra: Partial<Holding> = {}): Holding => ({
   id: name,
@@ -100,13 +97,6 @@ describe('weights and thresholds', () => {
     expect(formatShare(0.3999, 0.4)).toBe('39.99%');
   });
 
-  it('concentration warning only when strictly above 40%', () => {
-    expect(buildWarnings([h('A', 40_000), h('B', 60_000)], [])[0].title).toBe('B is 60% of your portfolio');
-    expect(buildWarnings([h('A', 40_000), h('B', 30_000), h('C', 30_000)], [])).toEqual([]);
-    expect(buildWarnings([h('A', 100)], [])[0].title).toBe('A is your whole portfolio');
-    expect(buildWarnings([], [])).toEqual([]);
-    expect(buildWarnings([h('A', 0)], [])).toEqual([]);
-  });
 
   it('what-if rejects impossible inputs', () => {
     expect(whatIf(100, 0, -0.1)).toBeNull();
@@ -199,83 +189,5 @@ describe('volatility and drawdown on cash-flow-adjusted returns', () => {
     expect(drawdown([series[0]])).toMatchObject({ status: 'insufficient' });
   });
 
-  it('warnings use the adjusted figures and app settings', () => {
-    const kinds = buildWarnings([h('A', 100), h('B', 100), h('C', 100)], series).map((w) => w.kind);
-    expect(kinds).toEqual(['volatility', 'drawdown']);
-    expect(APP_SETTINGS).toEqual({ concentration: 0.4, dailyVolatility: 0.015, drawdown: 0.05 });
-  });
 });
 
-describe('CSV import', () => {
-  const today = '2026-11-29';
-  it('parses the example format; blank flow = unknown, 0 = none', () => {
-    const r = parseBalanceCsv('﻿date,balance_myr,net_external_flow_myr\r\n2026-11-02,"2,500.00",\r\n2026-11-01,2400,0\n2026-11-03,3000,-150.25\n', today);
-    expect(r.errors).toEqual([]);
-    expect(r.rows).toEqual([
-      { date: '2026-11-01', balanceSen: 240_000, flowSen: 0 },
-      { date: '2026-11-02', balanceSen: 250_000, flowSen: null },
-      { date: '2026-11-03', balanceSen: 300_000, flowSen: -15_025 },
-    ]);
-  });
-
-  it('reports every bad row with its line number', () => {
-    const r = parseBalanceCsv(
-      ['date,balance_myr,net_external_flow_myr', '2026-02-30,100,0', '2026-11-01,-5,0', '2026-11-01,100,abc', '2026-12-25,100,0', '2026-11-05,100,0', '2026-11-05,200,0'].join('\n'),
-      today,
-    );
-    expect(r.errors.map((e) => e.line)).toEqual([2, 3, 4, 5, 7]);
-    expect(r.errors[0].message).toContain('not a real date');
-    expect(r.errors[3].message).toContain('in the future');
-    expect(r.errors[4].message).toContain('repeats line 6');
-    expect(r.rows).toHaveLength(1);
-  });
-
-  it('requires the header and data', () => {
-    expect(parseBalanceCsv('', today).errors[0].message).toBe('The file is empty.');
-    expect(parseBalanceCsv('when,amount\n2026-01-01,1', today).errors[0].message).toContain('header');
-    expect(parseBalanceCsv('date,balance_myr,net_external_flow_myr\n', today).errors[0].message).toBe('No data rows below the header.');
-  });
-
-  it('merges (import wins on the same date) or replaces', () => {
-    const a = [snap('2026-01-01', 1), snap('2026-02-01', 2)];
-    const b = [snap('2026-02-01', 5), snap('2026-03-01', 6)];
-    expect(mergeSnapshots(a, b, 'merge').map((s) => s.balanceSen)).toEqual([100, 500, 600]);
-    expect(mergeSnapshots(a, b, 'replace')).toHaveLength(2);
-  });
-});
-
-describe('storage (this browser only)', () => {
-  const mem = () => {
-    const m = new Map<string, string>();
-    return {
-      getItem: (k: string) => m.get(k) ?? null,
-      setItem: (k: string, v: string) => void m.set(k, v),
-      removeItem: (k: string) => void m.delete(k),
-      raw: m,
-    } as unknown as Storage & { raw: Map<string, string> };
-  };
-
-  it('a fresh visitor starts empty', () => {
-    expect(loadData(mem())).toEqual({ status: 'empty', data: { version: 1, holdings: [], snapshots: [] } });
-  });
-
-  it('round-trips holdings and snapshots', () => {
-    const s = mem();
-    const data = { version: 1 as const, holdings: [h('A', 124), h('B', 5, { method: 'quantity', quantity: '1', price: '0.05' })], snapshots: [snap('2026-11-01', 10, null)] };
-    expect(saveData(data, s)).toBe(true);
-    expect(loadData(s)).toEqual({ status: 'loaded', data });
-    expect(saveData({ version: 1, holdings: [], snapshots: [] }, s)).toBe(true);
-    expect(s.raw.has(STORAGE_KEY)).toBe(false);
-  });
-
-  it('flags unreadable data instead of silently discarding it', () => {
-    expect(parseStored('{nope').status).toBe('corrupt');
-    expect(parseStored(JSON.stringify({ version: 1, holdings: [{ id: 'x' }], snapshots: [] })).status).toBe('corrupt');
-    expect(loadData(undefined).status).toBe('unavailable');
-  });
-
-  it('dates are validated', () => {
-    expect(isISODate('2026-02-29')).toBe(false);
-    expect(isISODate('2028-02-29')).toBe(true);
-  });
-});

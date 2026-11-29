@@ -7,9 +7,7 @@ export function WarningCard({ warning, onNext }: { warning: Warning; onNext: (w:
     <section className="warning" aria-labelledby={id}>
       <span className="warning__icon" aria-hidden="true">!</span>
       <div className="warning__body">
-        <h2 id={id} className="warning__title tabular">
-          {warning.title}
-        </h2>
+        <h2 id={id} className="warning__title tabular">{warning.title}</h2>
         <p className="warning__trigger">{warning.trigger}</p>
         <p className="warning__why">{warning.why}</p>
         <button type="button" className="warning__next" onClick={() => onNext(warning)}>

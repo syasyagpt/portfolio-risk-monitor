@@ -78,7 +78,7 @@ const RANGE_MONTHS: Record<Exclude<RangeKey, 'ALL'>, number> = { '1M': 1, '3M': 
 export const RANGE_LABELS: Record<RangeKey, string> = { '1M': '1M', '3M': '3M', '6M': '6M', '1Y': '1Y', ALL: 'All' };
 
 /** Snapshots inside a range, measured back from the latest snapshot. */
-export function filterRange(snaps: readonly Snapshot[], range: RangeKey): Snapshot[] {
+export function filterRange<T extends { date: string }>(snaps: readonly T[], range: RangeKey): T[] {
   if (range === 'ALL' || snaps.length === 0) return [...snaps];
   const start = monthsBefore(snaps[snaps.length - 1].date, RANGE_MONTHS[range]);
   return snaps.filter((s) => s.date >= start);
@@ -88,7 +88,7 @@ export function filterRange(snaps: readonly Snapshot[], range: RangeKey): Snapsh
  * Ranges that actually work: at least 2 snapshots inside, and (except All) older data
  * outside it, so each option shows something different.
  */
-export function availableRanges(snaps: readonly Snapshot[]): RangeKey[] {
+export function availableRanges(snaps: readonly { date: string }[]): RangeKey[] {
   if (snaps.length < 2) return [];
   const out: RangeKey[] = [];
   for (const key of ['1M', '3M', '6M', '1Y'] as const) {
@@ -115,7 +115,7 @@ export function returnIndex(snaps: readonly Snapshot[]): Metric<number[]> {
 
 export const VOL_WINDOW = 20;
 
-function sampleStdDev(xs: readonly number[]): number {
+export function sampleStdDev(xs: readonly number[]): number {
   const mean = xs.reduce((s, x) => s + x, 0) / xs.length;
   return Math.sqrt(xs.reduce((s, x) => s + (x - mean) ** 2, 0) / (xs.length - 1));
 }

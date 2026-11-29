@@ -259,7 +259,7 @@ a { color: var(--blue); }
 /* ---------- Phones ---------- */
 @media (max-width: 767px) {
   .app-nav { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
-  .nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 560px; min-height: var(--nav-h); margin: 0 auto; padding: 6px 8px; }
+  .nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 560px; min-height: var(--nav-h); margin: 0 auto; padding: 6px 8px; }
   .nav__link { flex-direction: column; gap: 2px; min-height: 52px; padding: 4px; font-size: 11px; border-radius: 12px; }
   .nav__link[aria-current='page'] { background: transparent; }
   .nav__link svg { width: 22px; height: 22px; }
@@ -304,3 +304,44 @@ a { color: var(--blue); }
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
 .overview-grid > *, .risk-grid > *, .risk-grid__main > *, .risk-grid__side > * { min-width: 0; }
+
+/* ---------- Purchase tracker additions ---------- */
+.chart__box { width: 100%; min-width: 0; overflow: hidden; }
+.history, .overview-grid__chart { min-width: 0; }
+.demo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 16px; background: #1b2a6b; color: #fff; font-size: 13px; }
+.demo-bar p { max-width: var(--max); }
+.button--light { background: #fff; color: #1b2a6b; }
+.button--light:hover { background: #e8ecff; }
+.button--wide { width: 100%; max-width: 360px; min-height: 48px; font-size: 15px; }
+.hero .text-link { font-size: 14px; }
+.section { margin-top: 24px; display: grid; gap: 10px; }
+.section:first-of-type { margin-top: 8px; }
+.subhead { margin: 16px 0 8px; font-size: 14px; font-weight: 700; }
+.list-label { display: flex; justify-content: space-between; padding: 0 4px 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.detail { margin-top: 14px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px 16px; margin-top: 12px; }
+.stats dt { font-size: 12px; color: var(--muted); }
+.stats dd { font-weight: 700; }
+.row--trade { grid-template-columns: minmax(0, 1fr) auto; }
+.tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; vertical-align: 1px; background: var(--track); color: var(--muted); }
+.tag--buy { background: var(--blue-soft); color: var(--blue-dark); }
+.tag--sell { background: #fdf0e3; color: var(--warn); }
+.field-label { font-size: 13px; font-weight: 650; }
+.picked { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--page); }
+.suggest { list-style: none; padding: 0; margin: 4px 0 0; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.suggest li + li { border-top: 1px solid var(--line); }
+.suggest button { display: block; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; background: var(--surface); text-align: left; font-size: 14px; cursor: pointer; }
+.suggest button:hover, .suggest button:focus-visible { background: var(--blue-soft); }
+.field--inline { margin-top: 8px; }
+.ratio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.ratio input { width: 72px; min-height: 44px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: 16px; }
+.confirm-box { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-sm); background: var(--page); font-size: 14px; }
+.check-row { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; min-height: 32px; }
+.check-row input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.total { font-size: 15px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--blue-soft); }
+.link-button--start { justify-self: start; padding: 0; min-height: 36px; }
+.plain-list { margin-top: 10px; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
+.segmented__options span { font-size: 13px; }
+button.text-link { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: 14px; font-weight: 600; color: var(--blue); }
+.page-head--row { flex-wrap: wrap; }
+.page-head--row > div { min-width: 0; flex: 1 1 220px; }
