@@ -7,7 +7,7 @@ import {
   unitsHeldAt,
   unitsToShares,
   unitsValueSen,
-  validateLedger,
+  checkChange,
   withinLimit,
   type Stock,
   type Trade,
@@ -30,13 +30,15 @@ interface Props {
   onSave: (trade: Trade, newStock?: Stock) => void;
   onCancel: () => void;
   onDelete?: () => void;
+  /** Price coverage note shown beside the stock field. */
+  priceNote?: string;
 }
 
 type Field = 'stock' | 'date' | 'shares' | 'price' | 'fees' | 'amount' | 'confirm' | 'ratio' | 'form';
 
 const TITLES: Record<Kind, string> = { buy: 'Add a purchase', sell: 'Record a sale', split: 'Record a share split' };
 
-export function TradeForm({ kind, stocks, trades, existing, stockId, onSave, onCancel, onDelete }: Props) {
+export function TradeForm({ kind, stocks, trades, existing, stockId, onSave, onCancel, onDelete, priceNote }: Props) {
   const today = todayISO();
   const ex = existing && existing.kind !== 'split' ? existing : null;
   const exSplit = existing && existing.kind === 'split' ? existing : null;
@@ -57,7 +59,19 @@ export function TradeForm({ kind, stocks, trades, existing, stockId, onSave, onC
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const firstRef = useRef<HTMLInputElement>(null);
 
+  // Remember what opened the form so Cancel/Escape can hand focus back to it.
+  const openerRef = useRef<Element | null>(typeof document !== 'undefined' ? document.activeElement : null);
   useEffect(() => firstRef.current?.focus(), []);
+  const cancel = () => {
+    const opener = openerRef.current;
+    const label = opener?.textContent ?? '';
+    onCancel();
+    setTimeout(() => {
+      // The opening button may have been re-rendered while the form was open: find it by its label.
+      const again = opener instanceof HTMLElement && opener.isConnected ? opener : [...document.querySelectorAll('button')].find((b) => label && b.textContent === label);
+      (again ?? document.getElementById('view-heading'))?.focus();
+    }, 0);
+  };
 
   const lockedStock = kind !== 'buy' || Boolean(existing);
   /** Choose a stock, then continue to the date. */
@@ -134,8 +148,8 @@ export function TradeForm({ kind, stocks, trades, existing, stockId, onSave, onC
 
     if (trade && !Object.keys(next).length) {
       const candidate = existing ? trades.map((t) => (t.id === existing.id ? trade! : t)) : [...trades, trade];
-      const problems = validateLedger(candidate);
-      if (problems.length) next.form = problems[0].message;
+      const check = checkChange(trades, candidate, newStock ? [...stocks, newStock] : stocks);
+      if (!check.ok) next.form = check.message;
     }
     setErrors(next);
     const bad = (['stock', 'date', 'amount', 'shares', 'price', 'fees', 'confirm', 'ratio'] as const).find((k) => next[k]);
@@ -149,7 +163,15 @@ export function TradeForm({ kind, stocks, trades, existing, stockId, onSave, onC
   const aria = (k: Field) => ({ 'aria-invalid': errors[k] ? true : undefined, 'aria-describedby': `tf-${k}-msg` });
 
   return (
-    <form className="card form-card" onSubmit={submit} noValidate aria-label={existing ? `Edit ${kind}` : TITLES[kind]}>
+    <form
+      className="card form-card"
+      onSubmit={submit}
+      noValidate
+      aria-label={existing ? `Edit ${kind}` : TITLES[kind]}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') cancel();
+      }}
+    >
       <h2 className="card__title">{existing ? `Edit ${kind === 'buy' ? 'purchase' : kind === 'sell' ? 'sale' : 'split'}` : TITLES[kind]}</h2>
 
       {/* Stock */}
@@ -173,6 +195,7 @@ export function TradeForm({ kind, stocks, trades, existing, stockId, onSave, onC
           <label htmlFor="tf-stock">Stock</label>
           <input id="tf-stock" ref={firstRef} value={query} autoComplete="off" placeholder="Search name or code, e.g. Maybank" onChange={(e) => setQuery(e.target.value)} {...aria('stock')} />
           {msg('stock', CATALOGUE_NOTE)}
+          {priceNote && <p className="field__hint">{priceNote}</p>}
           {(suggestions.mine.length > 0 || suggestions.list.length > 0) && (
             <ul className="suggest" aria-label="Matching stocks">
               {suggestions.mine.map((st) => (
@@ -318,7 +341,7 @@ export function TradeForm({ kind, stocks, trades, existing, stockId, onSave, onC
         <button type="submit" className="button button--primary">
           {existing ? 'Save changes' : kind === 'buy' ? 'Save purchase' : kind === 'sell' ? 'Save sale' : 'Save split'}
         </button>
-        <button type="button" className="button button--secondary" onClick={onCancel}>Cancel</button>
+        <button type="button" className="button button--secondary" onClick={cancel}>Cancel</button>
         {onDelete && <button type="button" className="button button--danger" onClick={onDelete}>Delete</button>}
       </div>
     </form>

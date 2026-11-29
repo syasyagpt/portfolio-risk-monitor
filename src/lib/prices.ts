@@ -81,7 +81,7 @@ export function parsePriceCsv(text: string, today: string = todayISO()): PriceCs
     if (!key) problems.push('ticker is blank');
     if (!price.ok) problems.push(`close: ${price.message}`);
     const k = normKey(key);
-    if (!problems.length && map.get(k)?.has(date)) problems.push(`${key} ${date} repeats`);
+    if (!problems.length && map.get(k)?.has(date)) problems.push(`${key} on ${date} appears twice in the file (kept the first)`);
     if (problems.length) {
       errors.push({ line, message: problems.join('; ') });
       if (errors.length > 200) break;
@@ -104,6 +104,45 @@ export function parsePriceCsv(text: string, today: string = todayISO()): PriceCs
     closes: [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])) as [string, string][],
   }));
   return { series, rows, errors };
+}
+
+export interface ImportPreview {
+  tickers: string[];
+  firstDate: string | null;
+  lastDate: string | null;
+  accepted: number;
+  rejected: number;
+  /** Rows whose ticker and date already have a different imported price (they would replace it). */
+  conflicts: number;
+  /** Rows identical to prices already imported. */
+  unchanged: number;
+}
+
+export function previewImport(existing: readonly ImportedSeries[], parsed: PriceCsvResult): ImportPreview {
+  const have = new Map(existing.map((s) => [normKey(s.key), new Map(s.closes)]));
+  let conflicts = 0;
+  let unchanged = 0;
+  const dates: string[] = [];
+  for (const s of parsed.series) {
+    const old = have.get(normKey(s.key));
+    for (const [d, p] of s.closes) {
+      dates.push(d);
+      const prev = old?.get(d);
+      if (prev === undefined) continue;
+      if (prev === p) unchanged++;
+      else conflicts++;
+    }
+  }
+  dates.sort();
+  return {
+    tickers: parsed.series.map((s) => s.key),
+    firstDate: dates[0] ?? null,
+    lastDate: dates.at(-1) ?? null,
+    accepted: parsed.rows,
+    rejected: parsed.errors.filter((e) => e.line > 0).length,
+    conflicts,
+    unchanged,
+  };
 }
 
 /** Merge newly imported series into existing ones (new values win on the same date). */

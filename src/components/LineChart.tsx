@@ -9,6 +9,8 @@ export interface ChartPoint {
 
 interface Props {
   points: readonly ChartPoint[];
+  /** Sessions with no complete valuation: drawn as visible gaps, never filled. */
+  gaps?: readonly string[];
   selected: number;
   onSelect: (index: number) => void;
   ariaLabel: string;
@@ -29,7 +31,7 @@ const rmAxis = (v: number) => `RM${new Intl.NumberFormat('en-MY', { maximumFract
  * or the arrow keys. The chart follows its container's size, so it refits when the window
  * narrows, widens or rotates, without a reload.
  */
-export function LineChart({ points, selected, onSelect, ariaLabel }: Props) {
+export function LineChart({ points, gaps = [], selected, onSelect, ariaLabel }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Area'> | null>(null);
@@ -37,6 +39,10 @@ export function LineChart({ points, selected, onSelect, ariaLabel }: Props) {
   pointsRef.current = points;
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
+  // Chart data in time order, with whitespace entries for gap sessions.
+  const full = [...points.map((p) => ({ date: p.date, value: p.value as number | null })), ...gaps.filter((g) => g > (points[0]?.date ?? '') && g < (points.at(-1)?.date ?? '')).map((g) => ({ date: g, value: null }))].sort((a, b) => a.date.localeCompare(b.date));
+  const fullRef = useRef(full);
+  fullRef.current = full;
 
   useEffect(() => {
     const el = boxRef.current;
@@ -97,7 +103,16 @@ export function LineChart({ points, selected, onSelect, ariaLabel }: Props) {
     const fromX = (clientX: number) => {
       const logical = chart.timeScale().coordinateToLogical(clientX - el.getBoundingClientRect().left);
       if (logical === null) return;
-      selectRef.current(Math.min(Math.max(Math.round(logical), 0), pointsRef.current.length - 1));
+      // Clamp so dragging past either edge selects the end point; step off gap sessions.
+      const f = fullRef.current;
+      const i = Math.min(Math.max(Math.round(logical), 0), f.length - 1);
+      let hit = -1;
+      for (let d = 0; d < f.length && hit < 0; d++) {
+        if (f[i + d] && f[i + d].value !== null) hit = i + d;
+        else if (f[i - d] && f[i - d].value !== null) hit = i - d;
+      }
+      const idx = hit < 0 ? -1 : pointsRef.current.findIndex((p) => p.date === f[hit].date);
+      if (idx >= 0) selectRef.current(idx);
     };
     const down = (e: PointerEvent) => {
       if (e.pointerType !== 'touch') return;
@@ -123,10 +138,18 @@ export function LineChart({ points, selected, onSelect, ariaLabel }: Props) {
     };
   }, []);
 
+  const dataKey = full.map((f) => `${f.date}:${f.value ?? ''}`).join('|');
   useEffect(() => {
-    seriesRef.current?.setData(points.map((p) => ({ time: p.date as Time, value: p.value })));
+    // The library joins the line across whitespace, so the segment that bridges a gap is
+    // drawn transparent: the missing days stay visibly blank.
+    const hide = { lineColor: 'rgba(0,0,0,0)', topColor: 'rgba(0,0,0,0)', bottomColor: 'rgba(0,0,0,0)' };
+    seriesRef.current?.setData(
+      fullRef.current.map((p, i, all) =>
+        p.value === null ? { time: p.date as Time } : all[i + 1]?.value === null ? { time: p.date as Time, value: p.value, ...hide } : { time: p.date as Time, value: p.value },
+      ),
+    );
     chartRef.current?.timeScale().fitContent();
-  }, [points]);
+  }, [dataKey]);
 
   useEffect(() => {
     const p = points[selected];

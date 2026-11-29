@@ -5,6 +5,7 @@ import { unitsToShares } from '../lib/ledger';
 import { formatDecimal, formatRM } from '../lib/money';
 import { formatDate, formatPct } from '../lib/format';
 import { HoldingRows, avgPrice } from './HoldingRows';
+import { priceStatus } from '../lib/model';
 import { TradeForm } from './TradeForm';
 import { TradeList } from './TradeList';
 
@@ -15,6 +16,7 @@ export function HoldingsView({ store, view, intent, clearIntent }: ViewProps) {
   const [panel, setPanel] = useState<Panel>({ kind: 'none' });
   const [openId, setOpenId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (intent?.target === 'addPurchase') {
@@ -26,6 +28,7 @@ export function HoldingsView({ store, view, intent, clearIntent }: ViewProps) {
   const done = (msg: string) => {
     setPanel({ kind: 'none' });
     setMessage(msg);
+    setError('');
   };
   const open = view.holdings.find((h) => h.stock.id === openId);
   const closedStocks = stocks.filter((s) => !view.holdings.some((h) => h.stock.id === s.id));
@@ -38,16 +41,18 @@ export function HoldingsView({ store, view, intent, clearIntent }: ViewProps) {
         stockId={p.kind === 'new' ? p.stockId : undefined}
         stocks={stocks}
         trades={trades}
+        priceNote={store.mode === 'personal' ? priceStatus(view, stocks).summary : undefined}
         onCancel={() => setPanel({ kind: 'none' })}
         onSave={(t, s) => {
-          if (p.kind === 'edit') store.updateTrade(t, s);
-          else store.addTrade(t, s);
+          const r = p.kind === 'edit' ? store.updateTrade(t, s) : store.addTrade(t, s);
+          if (!r.ok) return setError(r.message);
           done(p.kind === 'edit' ? 'Changes saved.' : t.kind === 'buy' ? 'Purchase saved.' : t.kind === 'sell' ? 'Sale saved.' : 'Split saved.');
         }}
         onDelete={
           p.kind === 'edit'
             ? () => {
-                store.removeTrade(p.trade.id, 'transaction');
+                const r = store.removeTrade(p.trade.id, 'transaction');
+                if (!r.ok) return setError(r.message);
                 done('');
               }
             : undefined
@@ -62,7 +67,7 @@ export function HoldingsView({ store, view, intent, clearIntent }: ViewProps) {
           <h1 id="view-heading" tabIndex={-1} className="page-title">Holdings</h1>
           {view.holdings.length > 0 && (
             <p className="page-sub">
-              {view.basis === 'value' ? `Valued at closes on ${formatDate(view.valuationDate!)} · ${view.provider.label}` : 'Shown at the money invested (average cost).'}
+              {view.basis === 'value' ? `Valued at closes on ${formatDate(view.valuationDate!)} · ${view.provider.label}` : 'Shown at remaining purchase cost (average cost).'}
             </p>
           )}
         </div>
@@ -74,6 +79,7 @@ export function HoldingsView({ store, view, intent, clearIntent }: ViewProps) {
       </header>
 
       <p role="status" className={message ? 'status-line' : 'visually-hidden'}>{message}</p>
+      {error && <p role="alert" className="error-line">{error}</p>}
       {panel.kind !== 'none' && !(panel.kind === 'new' && panel.stockId) && panel.kind !== 'edit' && formFor(panel)}
 
       {view.holdings.length === 0 && panel.kind === 'none' && (
@@ -91,12 +97,12 @@ export function HoldingsView({ store, view, intent, clearIntent }: ViewProps) {
           <dl className="stats">
             <div><dt>Shares</dt><dd className="tabular">{formatDecimal(unitsToShares(open.units))}</dd></div>
             <div><dt>Average cost</dt><dd className="tabular">{avgPrice(open)}</dd></div>
-            <div><dt>Money invested</dt><dd className="tabular">{formatRM(open.costSen)}</dd></div>
+            <div><dt>Remaining purchase cost</dt><dd className="tabular">{formatRM(open.costSen)}</dd></div>
             {open.valueSen !== null && (
               <>
                 <div><dt>Value ({formatDate(view.valuationDate!, { short: true })})</dt><dd className="tabular">{formatRM(open.valueSen)}</dd></div>
                 <div>
-                  <dt>Unrealised</dt>
+                  <dt>Gain/loss (open)</dt>
                   <dd className={`tabular ${open.unrealisedSen! > 0 ? 'pos' : open.unrealisedSen! < 0 ? 'neg' : ''}`}>
                     {formatRM(open.unrealisedSen!, { signed: true })}
                     {open.unrealisedPct !== null && ` (${formatPct(open.unrealisedPct, { signed: true, maxDecimals: 2 })})`}
@@ -119,7 +125,7 @@ export function HoldingsView({ store, view, intent, clearIntent }: ViewProps) {
             </div>
           )}
           <h3 className="subhead">Transactions</h3>
-          <TradeList stocks={stocks} trades={trades.filter((t) => t.stockId === open.stock.id)} onEdit={(t) => setPanel({ kind: 'edit', trade: t })} />
+          <TradeList stocks={stocks} allTrades={trades} trades={trades.filter((t) => t.stockId === open.stock.id)} onEdit={(t) => { setError(''); setPanel({ kind: 'edit', trade: t }); }} />
         </section>
       )}
 

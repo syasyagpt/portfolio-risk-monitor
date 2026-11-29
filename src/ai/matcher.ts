@@ -12,11 +12,12 @@ export type ModelState =
   | { status: 'failed'; message: string };
 
 export interface MatchResult {
-  noteId: string;
-  /** True only when the on-device model ran and found a confident match. */
-  aiMatched: boolean;
+  /** The matched note, or null when no reviewed note fits the question. */
+  noteId: string | null;
+  /** How the note was chosen: the on-device model, keyword fallback, or nothing relevant. */
+  method: 'ai' | 'keywords' | 'none';
   score: number | null;
-  /** Why the fallback was used, if it was. */
+  /** Why the model was not used, if it was not. */
   fallbackReason?: string;
 }
 
@@ -94,21 +95,20 @@ export function loadModel(): Promise<void> {
   return readyPromise;
 }
 
-/** Match a question to a curated note, falling back to keywords / the default note. */
-export async function matchQuestion(question: string, defaultNoteId: string): Promise<MatchResult> {
-  const fallback = (reason: string): MatchResult => ({
-    noteId: keywordNote(question, defaultNoteId),
-    aiMatched: false,
-    score: null,
-    fallbackReason: reason,
-  });
+/** Match a question to a reviewed note; keyword fallback only when the model cannot run. */
+export async function matchQuestion(question: string): Promise<MatchResult> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && state.status !== 'ready') {
+    const id = keywordNote(question);
+    return { noteId: id, method: id ? 'keywords' : 'none', score: null, fallbackReason: 'You appear to be offline, so the AI model was not downloaded.' };
+  }
   try {
     await loadModel();
     const [q] = await embed([question]);
     const best = bestNote(q, (await noteVectors)!);
-    if (!best || best.score < MATCH_THRESHOLD) return fallback('No close match from the AI model.');
-    return { noteId: best.noteId, aiMatched: true, score: best.score };
+    if (!best || best.score < MATCH_THRESHOLD) return { noteId: null, method: 'none', score: best?.score ?? null };
+    return { noteId: best.noteId, method: 'ai', score: best.score };
   } catch {
-    return fallback('The AI model could not load on this device.');
+    const id = keywordNote(question);
+    return { noteId: id, method: id ? 'keywords' : 'none', score: null, fallbackReason: 'The AI model could not load (offline or unsupported).' };
   }
 }

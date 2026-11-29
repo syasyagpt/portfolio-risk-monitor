@@ -10,6 +10,7 @@ import { buildView, type PortfolioView } from './lib/model';
 import { importedProvider, noPrices } from './lib/prices';
 import { DEMO_END, demoProvider } from './lib/demo';
 import { formatDate } from './lib/format';
+import { downloadBackup } from './lib/backup';
 
 export type Route = 'overview' | 'holdings' | 'risk' | 'history';
 
@@ -119,8 +120,24 @@ export default function App() {
         </div>
       )}
       {(store.loadStatus === 'unavailable' || !store.saved) && store.mode === 'personal' && (
-        <div className="banner" role="status">
-          <p>This browser isn’t saving your entries (private mode or storage blocked). They will be lost when you close the tab.</p>
+        <div className="banner" role="alert">
+          <p>This browser couldn’t save your latest change (private mode, storage full or blocked). It is kept until you close this tab. Download a backup to keep it.</p>
+          <button type="button" className="button button--small button--secondary" onClick={() => downloadBackup(store.personal)}>Download backup</button>
+        </div>
+      )}
+      {store.blocked && (
+        <div className="banner banner--error" role="alert">
+          <p>{store.blocked}</p>
+          <button type="button" className="button button--small button--secondary" onClick={store.clearBlocked}>Dismiss</button>
+        </div>
+      )}
+      {view.ledgerProblems.length > 0 && route !== 'history' && (
+        <div className="banner banner--error" role="alert">
+          <p>
+            {view.ledgerProblems.length === 1 ? 'A saved transaction' : `${view.ledgerProblems.length} saved transactions`} can’t be applied and{' '}
+            {view.ledgerProblems.length === 1 ? 'is' : 'are'} left out of all figures ({view.ledgerProblems[0].stockName}, {formatDate(view.ledgerProblems[0].date)}).
+          </p>
+          <a className="button button--small button--secondary" href="#/history">Fix in History</a>
         </div>
       )}
 
@@ -147,11 +164,7 @@ export default function App() {
             <span>(your records stay as they are)</span>
           </p>
         )}
-        <p>
-          Your purchases, prices and questions stay in this browser. Nothing is sent to a server, and a shared link opens the other person’s own
-          portfolio. No live market data: values use the money invested, prices you import, or the fictional demo. A learning tool for
-          exposure, not financial advice.
-        </p>
+        <p>No live market data. A learning tool for understanding exposure, not financial advice.</p>
         <p>
           Charts: TradingView Lightweight Charts™, Copyright © 2025 TradingView, Inc.,{' '}
           <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">tradingview.com</a>. UiTM INV613 project.

@@ -159,10 +159,10 @@ export function bestNote(
   return top;
 }
 
-/** Fallback without the model: keyword overlap, else the warning's default note. */
-export function keywordNote(question: string, fallbackId: string): string {
+/** Fallback without the model: the note with the most matching keywords, or null if none match. */
+export function keywordNote(question: string): string | null {
   const words = new Set(question.toLowerCase().match(/[a-z0-9]+/g) ?? []);
-  let topId = fallbackId;
+  let topId: string | null = null;
   let topScore = 0;
   for (const n of NOTES) {
     const score = n.keywords.filter((k) => words.has(k)).length;

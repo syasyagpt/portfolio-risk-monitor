@@ -13,6 +13,13 @@
  * Daily return r_t = (V_t − F_t) / V_(t−1) − 1 (trade cash assumed at the close).
  * On the first valued day of a holding period (V_(t−1) = 0) it is V_t / F_t − 1.
  * Returns are compounded (time-weighted), so trades do not distort the percentage.
+ *
+ * Sessions: no verified Bursa Malaysia calendar is bundled, so a session is any date on which
+ * the price source has a close for at least one traded stock. A weekday between two such dates
+ * with no close at all may be a holiday or missing data; it cannot be told apart, so it is
+ * treated as a missing session (left blank) rather than assumed to be a holiday. A return that spans skipped
+ * sessions (gapBefore) is a multi-session return: it is used for period returns and drawdown
+ * but never counted as one daily return in volatility.
  */
 import { orderTrades, positionsAt, tradeCashSen, unitsValueSen, type Stock, type Trade } from './ledger';
 import type { PriceProvider } from './prices';
@@ -21,6 +28,8 @@ import { sampleStdDev, VOL_WINDOW, type Metric } from './history';
 
 export interface ValuePoint {
   date: string;
+  /** True when one or more sessions before this point had no complete valuation. */
+  gapBefore?: boolean;
   /** Holdings value at the close, in sen. */
   valueSen: number;
   /** Net trade cash since the previous point (buys positive, sales negative), in sen. */
@@ -33,6 +42,18 @@ export interface ValuationSeries {
   missing: { date: string; stockNames: string[] }[];
   /** Held stocks with no prices at all from this provider. */
   unpriced: string[];
+}
+
+/** Monday–Friday dates strictly between two ISO dates. */
+export function weekdaysBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  const d = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`).getTime();
+  for (d.setUTCDate(d.getUTCDate() + 1); d.getTime() < end && out.length < 400; d.setUTCDate(d.getUTCDate() + 1)) {
+    const w = d.getUTCDay();
+    if (w > 0 && w < 6) out.push(d.toISOString().slice(0, 10));
+  }
+  return out;
 }
 
 export function buildSeries(stocks: readonly Stock[], trades: readonly Trade[], provider: PriceProvider): ValuationSeries {
@@ -58,7 +79,19 @@ export function buildSeries(stocks: readonly Stock[], trades: readonly Trade[], 
   const missing: ValuationSeries['missing'] = [];
   let tradeIdx = 0;
   let pendingFlow = 0;
+  let skipped = false;
+  let prevDay: string | null = null;
   for (const day of days) {
+    if (prevDay) {
+      for (const w of weekdaysBetween(prevDay, day)) {
+        const held: string[] = [];
+        positionsAt(ordered, w).positions.forEach((p, id) => p.units > 0 && held.push(byId.get(id)?.name ?? id));
+        if (!held.length) continue;
+        missing.push({ date: w, stockNames: held });
+        skipped = points.length > 0;
+      }
+    }
+    prevDay = day;
     while (tradeIdx < ordered.length && ordered[tradeIdx].date <= day) {
       const t = ordered[tradeIdx++];
       pendingFlow += t.kind === 'buy' ? tradeCashSen(t) : t.kind === 'sell' ? -tradeCashSen(t) : 0;
@@ -74,10 +107,12 @@ export function buildSeries(stocks: readonly Stock[], trades: readonly Trade[], 
     });
     if (lacking.length) {
       missing.push({ date: day, stockNames: lacking });
+      skipped = points.length > 0;
       continue; // flows carry to the next complete day
     }
-    points.push({ date: day, valueSen: value, flowSen: pendingFlow });
+    points.push(skipped ? { date: day, valueSen: value, flowSen: pendingFlow, gapBefore: true } : { date: day, valueSen: value, flowSen: pendingFlow });
     pendingFlow = 0;
+    skipped = false;
   }
   return { points, missing, unpriced };
 }
@@ -126,6 +161,8 @@ export function seriesVolatility(points: readonly ValuePoint[]): Metric<number> 
   const recent = points.slice(-(VOL_WINDOW + 1));
   const gaps = recent.slice(1).map((p, i) => daysBetween(recent[i].date, p.date)).sort((a, b) => a - b);
   if (gaps[Math.floor(gaps.length / 2)] > 4) return { status: 'insufficient', reason: 'Needs roughly daily prices for a daily figure.' };
+  if (recent.slice(1).some((p) => p.gapBefore))
+    return { status: 'insufficient', reason: 'Some recent weekdays have no complete prices (missing data or a market holiday), so day-to-day swings cannot be measured.' };
   const rets = dailyReturns(recent).slice(1);
   if (rets.some((r) => r === null)) return { status: 'insufficient', reason: 'Some days have no holdings to measure.' };
   return { status: 'ok', value: sampleStdDev(rets as number[]) };

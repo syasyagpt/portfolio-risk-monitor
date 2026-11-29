@@ -12,7 +12,7 @@
  * Trades take effect at the close of their date. A split on a date applies before that
  * date's trades (it multiplies shares; total cost basis is unchanged).
  */
-import { MAX_SEN } from './money';
+import { formatDecimal, MAX_SEN } from './money';
 import { formatDate } from './format';
 
 export const UNITS_PER_SHARE = 10_000;
@@ -133,6 +133,10 @@ export function positionsAt(trades: readonly Trade[], date?: string): { position
     if (date !== undefined && t.date > date) break;
     const p = positions.get(t.stockId) ?? { stockId: t.stockId, units: 0, costSen: 0, realisedSen: 0, boughtSen: 0, soldSen: 0 };
     if (t.kind === 'split') {
+      if (p.units <= 0) {
+        errors.push({ tradeId: t.id, message: `Split on ${formatDate(t.date)} but no shares were held then.` });
+        continue;
+      }
       p.units = Math.floor((p.units * t.ratioNew) / t.ratioOld);
     } else if (t.kind === 'buy') {
       const cash = tradeCashSen(t);
@@ -142,7 +146,7 @@ export function positionsAt(trades: readonly Trade[], date?: string): { position
     } else {
       const units = sharesToUnits(t.shares);
       if (units > p.units) {
-        errors.push({ tradeId: t.id, message: `Sells ${t.shares} shares on ${formatDate(t.date)} but only ${unitsToShares(p.units)} were held then.` });
+        errors.push({ tradeId: t.id, message: `Sells ${formatDecimal(t.shares)} shares on ${formatDate(t.date)} but only ${formatDecimal(unitsToShares(p.units))} were held then.` });
         continue;
       }
       const costOut = p.units === 0 ? 0 : Math.round((p.costSen * units) / p.units);
@@ -160,6 +164,32 @@ export function positionsAt(trades: readonly Trade[], date?: string): { position
 /** Problems that would make the ledger inconsistent (used before saving a new or edited trade). */
 export function validateLedger(trades: readonly Trade[]): LedgerError[] {
   return positionsAt(trades).errors;
+}
+
+/** Ids of sales and splits that cannot be applied (they are left out of every figure). */
+export const invalidTradeIds = (trades: readonly Trade[]) => new Set(validateLedger(trades).map((e) => e.tradeId));
+
+/** The trades that can be used for positions, cash flows, returns, charts and warnings. */
+export function usableTrades(trades: readonly Trade[]): Trade[] {
+  const bad = invalidTradeIds(trades);
+  return bad.size ? trades.filter((t) => !bad.has(t.id)) : [...trades];
+}
+
+export type ChangeCheck = { ok: true } | { ok: false; message: string };
+
+/**
+ * Guard for every state change (add, edit, delete, undo, restore): the change is allowed only
+ * if it creates no new invalid sale or split. A ledger that was already invalid (e.g. old saved
+ * data) can still be repaired, because fixes reduce the problems.
+ */
+export function checkChange(before: readonly Trade[], after: readonly Trade[], stocks: readonly Stock[]): ChangeCheck {
+  const had = invalidTradeIds(before);
+  const fresh = validateLedger(after).filter((e) => !had.has(e.tradeId));
+  if (!fresh.length) return { ok: true };
+  const t = after.find((x) => x.id === fresh[0].tradeId)!;
+  const name = stocks.find((s) => s.id === t.stockId)?.name ?? 'This stock';
+  const what = t.kind === 'split' ? 'split' : 'sale';
+  return { ok: false, message: `${name}: the ${what} on ${formatDate(t.date)} would no longer be possible. ${fresh[0].message} Change or delete that ${what} first.` };
 }
 
 /** Shares held of one stock at the close of `date`. */

@@ -37,9 +37,9 @@ describe('matching', () => {
     expect(MATCH_THRESHOLD).toBeGreaterThan(0);
   });
 
-  it('keyword fallback finds a related note, else the warning default', () => {
-    expect(keywordNote('How do I diversify and spread money?', 'concentration-risk')).toBe('diversification');
-    expect(keywordNote('what does standard deviation mean', 'concentration-risk')).toBe('volatility');
-    expect(keywordNote('qwerty', 'concentration-risk')).toBe('concentration-risk');
+  it('keyword fallback finds a related note, else nothing', () => {
+    expect(keywordNote('How do I diversify and spread money?')).toBe('diversification');
+    expect(keywordNote('what does standard deviation mean')).toBe('volatility');
+    expect(keywordNote('qwerty')).toBeNull();
   });
 });

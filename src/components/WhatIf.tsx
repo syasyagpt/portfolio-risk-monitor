@@ -35,7 +35,7 @@ export function WhatIf({ view, initialHoldingId, focusNow }: { view: PortfolioVi
 
   return (
     <section ref={sectionRef} className="card whatif" aria-labelledby="whatif-title" id="whatif">
-      <h2 id="whatif-title" className="card__title">Try a price change</h2>
+      <h2 id="whatif-title" className="card__title">What-if: a price change</h2>
       <p className="card__sub">
         Basis: {valued ? `holdings value on ${formatDate(view.valuationDate!)}` : 'money invested (no current prices)'}.
       </p>
@@ -64,6 +64,10 @@ export function WhatIf({ view, initialHoldingId, focusNow }: { view: PortfolioVi
       {result && (
         <dl className="result" aria-live="polite">
           <div className="result__row">
+            <dt>What-if</dt>
+            <dd className="tabular">{h.stock.name} {formatPct(result.move, { signed: true, maxDecimals: 2 })}</dd>
+          </div>
+          <div className="result__row">
             <dt>Portfolio change</dt>
             <dd className={`tabular ${result.changeSen < 0 ? 'neg' : result.changeSen > 0 ? 'pos' : ''}`} data-testid="whatif-change">
               {formatRM(result.changeSen, { signed: true })} ({formatPct(result.changePct, { signed: true, maxDecimals: 2 })})
@@ -75,7 +79,7 @@ export function WhatIf({ view, initialHoldingId, focusNow }: { view: PortfolioVi
           </div>
         </dl>
       )}
-      <p className="note">Assumes only {h.stock.name} changes and every other holding stays the same. Shows exposure, not a forecast.</p>
+      <p className="note">Assumes only {h.stock.name} changes and every other holding stays the same. A simulation: it does not change your records, chart or performance, and is not a forecast.</p>
     </section>
   );
 }

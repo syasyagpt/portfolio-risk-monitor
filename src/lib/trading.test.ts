@@ -138,7 +138,7 @@ describe('missing prices are shown honestly', () => {
     const s = buildSeries([A, B], trades, p);
     expect(s.points.map((x) => x.date)).toEqual(['2026-11-02', '2026-11-04']);
     expect(s.missing).toEqual([{ date: '2026-11-03', stockNames: ['Beta'] }]);
-    expect(s.points[1]).toEqual({ date: '2026-11-04', valueSen: 2100, flowSen: 1000 });
+    expect(s.points[1]).toEqual({ date: '2026-11-04', valueSen: 2100, flowSen: 1000, gapBefore: true });
   });
 
   it('without prices the view uses money invested and says so', () => {

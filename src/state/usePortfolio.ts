@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { Stock, Trade } from '../lib/ledger';
+import { checkChange, validateLedger, type ChangeCheck, type Stock, type Trade } from '../lib/ledger';
 import { mergeSeries, type ImportedSeries } from '../lib/prices';
 import { clearAllStored, emptyData, loadData, saveData, type AppData, type LoadStatus } from '../lib/storage';
 import { DEMO_STOCKS, DEMO_TRADES } from '../lib/demo';
@@ -80,16 +80,53 @@ export function usePortfolio() {
 
   const data = mode === 'demo' ? demo : personal;
   const dispatch = mode === 'demo' ? dispatchDemo : dispatchPersonal;
+  // Latest state for checks that run later (undo).
+  const latest = useRef(data);
+  latest.current = data;
+
+  const guard = useCallback(
+    (after: Trade[], stocks: readonly Stock[] = latest.current.stocks): ChangeCheck => checkChange(latest.current.trades, after, stocks),
+    [],
+  );
+
+  const addTrade = useCallback(
+    (trade: Trade, stock?: Stock): ChangeCheck => {
+      const r = guard([...latest.current.trades, trade], stock ? [...latest.current.stocks, stock] : undefined);
+      if (r.ok) dispatch({ type: 'addTrade', trade, stock });
+      return r;
+    },
+    [guard, dispatch],
+  );
+
+  const updateTrade = useCallback(
+    (trade: Trade, stock?: Stock): ChangeCheck => {
+      const r = guard(latest.current.trades.map((t) => (t.id === trade.id ? trade : t)), stock ? [...latest.current.stocks, stock] : undefined);
+      if (r.ok) dispatch({ type: 'updateTrade', trade, stock });
+      return r;
+    },
+    [guard, dispatch],
+  );
 
   const removeTrade = useCallback(
-    (id: string, label: string) => {
-      const trade = data.trades.find((t) => t.id === id);
-      if (!trade) return;
+    (id: string, label: string): ChangeCheck => {
+      const trade = latest.current.trades.find((t) => t.id === id);
+      if (!trade) return { ok: true };
+      const r = guard(latest.current.trades.filter((t) => t.id !== id));
+      if (!r.ok) return r;
       dispatch({ type: 'removeTrade', id });
-      setUndo({ message: `Deleted ${label}`, undo: () => dispatch({ type: 'restoreTrade', trade }) });
+      setUndo({
+        message: `Deleted ${label}`,
+        undo: () => {
+          const back = guard([...latest.current.trades, trade]);
+          if (back.ok) dispatch({ type: 'restoreTrade', trade });
+          else setBlocked(back.message);
+        },
+      });
+      return r;
     },
-    [data.trades, dispatch],
+    [guard, dispatch],
   );
+  const [blocked, setBlocked] = useState('');
 
   return useMemo(
     () => ({
@@ -109,9 +146,21 @@ export function usePortfolio() {
         setUndo(null);
         setMode('personal');
       },
-      addTrade: (trade: Trade, stock?: Stock) => dispatch({ type: 'addTrade', trade, stock }),
-      updateTrade: (trade: Trade, stock?: Stock) => dispatch({ type: 'updateTrade', trade, stock }),
+      addTrade,
+      updateTrade,
       removeTrade,
+      /** Message from a change that was refused after the fact (e.g. an undo). */
+      blocked,
+      clearBlocked: () => setBlocked(''),
+      /** Replace personal records with a validated backup. Nothing changes if it is invalid. */
+      restoreBackup: (next: AppData): ChangeCheck => {
+        const problems = validateLedger(next.trades);
+        if (problems.length) return { ok: false, message: `The backup has an impossible transaction: ${problems[0].message}` };
+        setUndo(null);
+        setLoadStatus('loaded');
+        dispatchPersonal({ type: 'replaceAll', data: next });
+        return { ok: true };
+      },
       importPrices: (series: ImportedSeries[]) => dispatchPersonal({ type: 'importPrices', series }),
       clearPrices: () => dispatchPersonal({ type: 'clearPrices' }),
       /** Delete every personal record in this browser (both storage versions). */
@@ -122,7 +171,7 @@ export function usePortfolio() {
         dispatchPersonal({ type: 'replaceAll', data: emptyData() });
       },
     }),
-    [mode, data, personal, loadStatus, saved, undo, dispatch, removeTrade],
+    [mode, data, personal, loadStatus, saved, undo, dispatch, addTrade, updateTrade, removeTrade, blocked],
   );
 }
 
